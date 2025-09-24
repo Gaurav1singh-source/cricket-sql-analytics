@@ -1,0 +1,598 @@
+CREATE TABLE Players (
+    PlayerID INT PRIMARY KEY,
+    PlayerName VARCHAR(100),
+    TeamName VARCHAR(100),
+    Role VARCHAR(50), -- e.g., Batsman, Bowler, All-Rounder, Wicket-Keeper
+    DebutYear INT
+);
+
+INSERT INTO Players VALUES
+(1, 'Virat Kohli', 'India', 'Batsman', 2008),
+(2, 'Steve Smith', 'Australia', 'Batsman', 2010),
+(3, 'Mitchell Starc', 'Australia', 'Bowler', 2010),
+(4, 'MS Dhoni', 'India', 'Wicket-Keeper', 2004),
+(5, 'Ben Stokes', 'England', 'All-Rounder', 2011),
+(6, 'Rashid Khan', 'Afghanistan', 'Bowler', 2015),
+(7, 'David Warner', 'Australia', 'Batsman', 2009),
+(8, 'Jasprit Bumrah', 'India', 'Bowler', 2016),
+(9, 'Joe Root', 'England', 'Batsman', 2012),
+(10, 'Kane Williamson', 'New Zealand', 'Batsman', 2010);
+
+CREATE TABLE Matches (
+    MatchID INT PRIMARY KEY,
+    MatchDate DATE,
+    Location VARCHAR(100),
+    Team1 VARCHAR(100),
+    Team2 VARCHAR(100),
+    Winner VARCHAR(100)
+);
+
+INSERT INTO Matches VALUES
+(1, '2023-03-01', 'Mumbai', 'India', 'Australia', 'India'),
+(2, '2023-03-05', 'Sydney', 'Australia', 'England', 'England'),
+(3, '2023-04-10', 'London', 'England', 'India', 'India'),
+(4, '2023-05-15', 'Dubai', 'India', 'Afghanistan', 'India'),
+(5, '2023-06-20', 'Melbourne', 'Australia', 'New Zealand', 'Australia');
+
+CREATE TABLE Performance (
+    MatchID INT,
+    PlayerID INT,
+    RunsScored INT,
+    WicketsTaken INT,
+    Catches INT,
+    Stumpings INT,
+    NotOut BOOLEAN,
+    RunOuts INT,
+    FOREIGN KEY (MatchID) REFERENCES Matches(MatchID),
+    FOREIGN KEY (PlayerID) REFERENCES Players(PlayerID)
+);
+
+INSERT INTO Performance VALUES
+(1, 1, 82, 0, 1, 0, FALSE, 0),
+(1, 4, 5, 0, 0, 1, TRUE, 0),
+(1, 8, 10, 3, 0, 0, FALSE, 1),
+(2, 9, 120, 0, 2, 0, TRUE, 0),
+(2, 3, 15, 4, 0, 0, FALSE, 0),
+(3, 1, 45, 0, 1, 0, FALSE, 0),
+(3, 4, 22, 0, 0, 2, TRUE, 0),
+(3, 10, 85, 0, 0, 0, FALSE, 1),
+(4, 6, 35, 5, 0, 0, FALSE, 0),
+(4, 1, 90, 0, 1, 0, FALSE, 0),
+(5, 7, 75, 0, 0, 0, TRUE, 0),
+(5, 3, 18, 3, 1, 0, FALSE, 0);
+
+
+CREATE TABLE Teams (
+    TeamName VARCHAR(100) PRIMARY KEY,
+    Coach VARCHAR(100),
+    Captain VARCHAR(100)
+);
+
+INSERT INTO Teams VALUES
+('India', 'Rahul Dravid', 'Rohit Sharma'),
+('Australia', 'Andrew McDonald', 'Pat Cummins'),
+('England', 'Brendon McCullum', 'Ben Stokes'),
+('Afghanistan', 'Jonathan Trott', 'Hashmatullah Shahidi'),
+('New Zealand', 'Gary Stead', 'Kane Williamson');
+
+
+---------------------------------------------------------------------------------------------------------
+---------------------------------------------------------------------------------------------------------
+
+
+-- Question 1: Identify the player with the best batting average
+
+SELECT 
+    p.PlayerID,                                  -- Select player ID
+    p.PlayerName,                                -- Select player name
+    p.TeamName,                                  -- Select team name
+    SUM(perf.RunsScored) AS TotalRuns,           -- Total runs scored by the player
+    COUNT(DISTINCT perf.MatchID) AS MatchesPlayed, -- Total distinct matches played by the player
+    ROUND(SUM(perf.RunsScored) / COUNT(DISTINCT perf.MatchID), 2) AS BattingAverage -- Batting average = total runs / matches played
+FROM Players p
+JOIN Performance perf ON p.PlayerID = perf.PlayerID -- Join Players with Performance table using PlayerID
+GROUP BY p.PlayerID, p.PlayerName, p.TeamName      -- Group data by each player
+ORDER BY BattingAverage DESC                       -- Sort players by batting average (highest first)
+LIMIT 1;                                           -- Show only the top player with the best batting average
+
+-- Question 2: Find the team with the highest win percentage
+
+SELECT 
+    TeamName,                                                                 -- Select team name
+    COUNT(*) AS TotalMatches,                                                 -- Count total matches played by the team
+    SUM(CASE WHEN Winner = TeamName THEN 1 ELSE 0 END) AS Wins,               -- Count total wins for the team
+    ROUND((SUM(CASE WHEN Winner = TeamName THEN 1 ELSE 0 END) / COUNT(*)) * 100, 2) AS WinPercentage -- Calculate win percentage
+FROM (
+    SELECT Team1 AS TeamName, Winner FROM Matches                             -- Take Team1 and its result from Matches table
+    UNION ALL
+    SELECT Team2 AS TeamName, Winner FROM Matches                             -- Take Team2 and its result from Matches table
+) AS AllMatches                                                               -- Combine Team1 and Team2 into a single dataset
+GROUP BY TeamName                                                             -- Group results by each team
+ORDER BY WinPercentage DESC                                                   -- Sort teams by highest win percentage
+LIMIT 1;                                                                      -- Show only the top team with best win percentage
+
+
+-- Question 3: Player with highest percentage of team's total runs in a single match
+
+WITH MatchTeamRuns AS (                                                        -- CTE: Calculate total runs scored by each team in each match
+    SELECT 
+        perf.MatchID,                                                          -- Match ID
+        p.TeamName,                                                            -- Team name
+        SUM(perf.RunsScored) AS TeamTotalRuns                                   -- Total runs scored by the team in that match
+    FROM Performance perf
+    JOIN Players p ON perf.PlayerID = p.PlayerID                                -- Join Performance table with Players to get team info
+    GROUP BY perf.MatchID, p.TeamName                                           -- Group by match and team to get total runs per team per match
+)
+SELECT 
+    perf.MatchID,                                                              -- Match ID
+    p.PlayerID,                                                                -- Player ID
+    p.PlayerName,                                                              -- Player name
+    p.TeamName,                                                                -- Team name
+    perf.RunsScored,                                                           -- Runs scored by the player in the match
+    mtr.TeamTotalRuns,                                                         -- Total runs scored by the player's team in the match
+    ROUND((perf.RunsScored / mtr.TeamTotalRuns) * 100, 2) AS PercentageOfTeamRuns -- Player's contribution to team runs as a percentage
+FROM Performance perf
+JOIN Players p ON perf.PlayerID = p.PlayerID                                   -- Join Performance with Players for player details
+JOIN MatchTeamRuns mtr ON perf.MatchID = mtr.MatchID AND p.TeamName = mtr.TeamName -- Join with CTE to get team's total runs for the match
+WHERE mtr.TeamTotalRuns > 0                                                   -- Ensure team total runs is greater than zero to avoid division by zero
+ORDER BY PercentageOfTeamRuns DESC                                            -- Order by highest contribution first
+LIMIT 1;                                                                       -- Return the player with the highest contribution in a single match
+
+
+
+---- Question 4: Most consistent player (smallest standard deviation of runs)
+
+SELECT 
+    p.PlayerID,                                      -- Select player’s unique ID
+    p.PlayerName,                                    -- Select player’s name
+    p.TeamName,                                      -- Select player’s team name
+    COUNT(perf.MatchID) AS MatchesPlayed,            -- Count how many matches the player has played
+    ROUND(STDDEV(perf.RunsScored), 2) AS StdDevRuns, -- Calculate standard deviation of runs (measure of consistency)
+    ROUND(AVG(perf.RunsScored), 2) AS AvgRuns        -- Calculate average runs per match
+FROM Players p
+JOIN Performance perf ON p.PlayerID = perf.PlayerID  -- Join Players table with Performance table
+WHERE perf.RunsScored IS NOT NULL                    -- Exclude matches where runs are missing (NULL)
+GROUP BY p.PlayerID, p.PlayerName, p.TeamName        -- Group results by each player
+HAVING COUNT(perf.MatchID) >= 2                      -- Only include players who played at least 2 matches
+ORDER BY StdDevRuns ASC                              -- Order players by consistency (lowest StdDev first)
+LIMIT 1;                                             -- Return only the most consistent player
+
+
+
+-- Question 5: Matches where combined total of runs + wickets + catches > 500
+
+SELECT 
+    m.MatchID,                                                -- Match unique ID
+    m.MatchDate,                                              -- Match date
+    m.Location,                                               -- Match location
+    m.Team1,                                                  -- First team
+    m.Team2,                                                  -- Second team
+    m.Winner,                                                 -- Winning team
+    SUM(perf.RunsScored) AS TotalRuns,                        -- Total runs scored in the match
+    SUM(perf.WicketsTaken) AS TotalWickets,                   -- Total wickets taken
+    SUM(perf.Catches) AS TotalCatches,                        -- Total catches taken
+    (SUM(perf.RunsScored) + SUM(perf.WicketsTaken) + 
+     SUM(perf.Catches)) AS CombinedTotal                      -- Combined performance metric
+FROM Matches m
+JOIN Performance perf ON m.MatchID = perf.MatchID             -- Join Matches and Performance
+GROUP BY m.MatchID, m.MatchDate, m.Location, m.Team1, m.Team2, m.Winner
+HAVING (SUM(perf.RunsScored) + SUM(perf.WicketsTaken) + 
+        SUM(perf.Catches)) > 500;                             -- Use expression directly instead of alias
+
+
+-- Question 6: Player with most "Player of the Match" awards
+
+WITH PlayerMatchPerformance AS (                          -- Step 1: Build a CTE to rank players per match
+    SELECT 
+        perf.MatchID,                                     -- Match ID
+        perf.PlayerID,                                    -- Player ID
+        p.PlayerName,                                     -- Player name
+        p.TeamName,                                       -- Player's team
+        perf.RunsScored,                                  -- Runs scored in the match
+        perf.WicketsTaken,                                -- Wickets taken in the match
+        ROW_NUMBER() OVER (                               -- Rank players within each match
+            PARTITION BY perf.MatchID                     -- Partition by each match
+            ORDER BY perf.RunsScored DESC,                -- Higher runs rank better
+                     perf.WicketsTaken DESC               -- If runs tie, more wickets rank better
+        ) AS PerformanceRank
+    FROM Performance perf
+    JOIN Players p ON perf.PlayerID = p.PlayerID          -- Join with Players to get player details
+)
+SELECT 
+    PlayerID,                                             -- Player ID
+    PlayerName,                                           -- Player name
+    TeamName,                                             -- Player's team
+    COUNT(*) AS PlayerOfMatchAwards                       -- Count how many times player ranked #1
+FROM PlayerMatchPerformance
+WHERE PerformanceRank = 1                                 -- Only take top-ranked player per match
+GROUP BY PlayerID, PlayerName, TeamName                   -- Group by player to count awards
+ORDER BY PlayerOfMatchAwards DESC                         -- Sort by most awards
+LIMIT 1;                                                  -- Get the top "Player of the Match" overall
+
+-- Question 7: Team with most diverse player roles
+
+SELECT 
+    TeamName,                                               -- Team name
+    COUNT(DISTINCT Role) AS UniqueRoles,                    -- Count unique roles in the team
+    STRING_AGG(DISTINCT Role, ', ') AS RolesList            -- Concatenate unique roles into a single comma-separated list
+FROM Players
+GROUP BY TeamName                                           -- Group by each team
+ORDER BY UniqueRoles DESC                                   -- Order by team with most unique roles
+LIMIT 1;                                                    -- Get the top team
+
+
+-- Question 8: Matches with unequal runs, sorted by smallest difference
+
+WITH TeamRuns AS (                                                   -- Step 1: CTE to calculate runs per team in each match
+    SELECT 
+        m.MatchID,                                                   -- Match ID
+        m.Team1,                                                     -- First team
+        m.Team2,                                                     -- Second team
+        SUM(CASE WHEN p.TeamName = m.Team1 THEN perf.RunsScored 
+                 ELSE 0 END) AS Team1Runs,                           -- Total runs scored by Team1
+        SUM(CASE WHEN p.TeamName = m.Team2 THEN perf.RunsScored 
+                 ELSE 0 END) AS Team2Runs                            -- Total runs scored by Team2
+    FROM Matches m
+    JOIN Performance perf ON m.MatchID = perf.MatchID                -- Join Matches with Performance
+    JOIN Players p ON perf.PlayerID = p.PlayerID                     -- Join to map performances to teams
+    GROUP BY m.MatchID, m.Team1, m.Team2                             -- Group stats by match and teams
+)
+SELECT 
+    MatchID,                                                         -- Match ID
+    Team1,                                                           -- First team name
+    Team2,                                                           -- Second team name
+    Team1Runs,                                                       -- Runs scored by Team1
+    Team2Runs,                                                       -- Runs scored by Team2
+    ABS(Team1Runs - Team2Runs) AS RunDifference                      -- Absolute run difference between teams
+FROM TeamRuns
+WHERE Team1Runs != Team2Runs                                         -- Exclude tied matches
+ORDER BY RunDifference ASC;                                          -- Sort by smallest run difference (closest matches first)
+
+
+-- Question 9: Players who contributed in every match their team participated in
+
+WITH TeamMatches AS (                                                 -- CTE 1: Calculate total matches for each team
+    SELECT 
+        TeamName,                                                     -- Team name
+        COUNT(DISTINCT MatchID) AS TotalMatches                        -- Total number of matches the team played
+    FROM (
+        SELECT Team1 AS TeamName, MatchID FROM Matches                -- Select Team1 and match ID
+        UNION ALL
+        SELECT Team2 AS TeamName, MatchID FROM Matches                -- Select Team2 and match ID
+    ) AS AllTeamMatches                                                -- Combine all matches for both teams
+    GROUP BY TeamName                                                  -- Group by team
+),
+PlayerParticipation AS (                                             -- CTE 2: Count total matches each player participated in
+    SELECT 
+        p.PlayerID,                                                   -- Player ID
+        p.PlayerName,                                                 -- Player name
+        p.TeamName,                                                   -- Player's team
+        COUNT(DISTINCT perf.MatchID) AS MatchesPlayed                 -- Total matches player participated in
+    FROM Players p
+    JOIN Performance perf ON p.PlayerID = perf.PlayerID               -- Join with Performance table
+    GROUP BY p.PlayerID, p.PlayerName, p.TeamName                     -- Group by player
+)
+SELECT 
+    pp.PlayerName,                                                    -- Player name
+    pp.TeamName,                                                      -- Player's team
+    pp.MatchesPlayed,                                                 -- Total matches player participated in
+    tm.TotalMatches                                                   -- Total matches team played
+FROM PlayerParticipation pp
+JOIN TeamMatches tm ON pp.TeamName = tm.TeamName                     -- Join player participation with team total matches
+WHERE pp.MatchesPlayed = tm.TotalMatches;                             -- Select only players who played in **every match** their team played
+
+
+-- Question 10: Match with closest margin of victory
+
+WITH TeamRuns AS (                                                   -- Step 1: CTE to calculate total runs per team for each match
+    SELECT 
+        m.MatchID,                                                   -- Match ID
+        m.Team1,                                                     -- First team
+        m.Team2,                                                     -- Second team
+        m.Winner,                                                    -- Winning team
+        SUM(CASE WHEN p.TeamName = m.Team1 THEN perf.RunsScored 
+                 ELSE 0 END) AS Team1Runs,                           -- Total runs scored by Team1
+        SUM(CASE WHEN p.TeamName = m.Team2 THEN perf.RunsScored 
+                 ELSE 0 END) AS Team2Runs                            -- Total runs scored by Team2
+    FROM Matches m
+    JOIN Performance perf ON m.MatchID = perf.MatchID                -- Join matches with performance table
+    JOIN Players p ON perf.PlayerID = p.PlayerID                     -- Join to map players to their teams
+    GROUP BY m.MatchID, m.Team1, m.Team2, m.Winner                   -- Group by match and teams
+)
+SELECT 
+    MatchID,                                                         -- Match ID
+    Team1,                                                           -- First team
+    Team2,                                                           -- Second team
+    Winner,                                                          -- Winning team
+    Team1Runs,                                                       -- Total runs scored by Team1
+    Team2Runs,                                                       -- Total runs scored by Team2
+    ABS(Team1Runs - Team2Runs) AS VictoryMargin                      -- Absolute difference in runs (margin of victory)
+FROM TeamRuns
+WHERE Team1Runs != Team2Runs                                         -- Exclude tied matches
+ORDER BY VictoryMargin ASC                                            -- Sort by smallest margin (closest match first)
+LIMIT 1;                                                              -- Return only the match with the closest victory
+
+-- Question 11: Total runs scored by each team across all matches
+
+SELECT 
+    p.TeamName,                                           -- Team name
+    SUM(perf.RunsScored) AS TotalRuns                     -- Sum of all runs scored by players of the team
+FROM Performance perf
+JOIN Players p ON perf.PlayerID = p.PlayerID            -- Join Performance with Players to get team info
+GROUP BY p.TeamName                                     -- Group by team to aggregate runs
+ORDER BY TotalRuns DESC;                                -- Order teams by total runs in descending order
+
+
+-- Question 12: Matches where winning team took more than 2 wickets
+
+WITH TeamWickets AS (                                              -- Step 1: CTE to calculate total wickets taken by winning team per match
+    SELECT 
+        m.MatchID,                                                 -- Match ID
+        m.Winner,                                                  -- Winning team
+        SUM(perf.WicketsTaken) AS TotalWickets                     -- Total wickets taken by winning team
+    FROM Matches m
+    JOIN Performance perf ON m.MatchID = perf.MatchID              -- Join matches with performance table
+    JOIN Players p ON perf.PlayerID = p.PlayerID                   -- Join to map players to teams
+    WHERE p.TeamName = m.Winner                                     -- Only consider players from winning team
+    GROUP BY m.MatchID, m.Winner                                   -- Group by match and winning team
+)
+SELECT 
+    m.MatchID,                                                     -- Match ID
+    m.MatchDate,                                                   -- Date of match
+    m.Location,                                                    -- Match location
+    m.Team1,                                                       -- First team
+    m.Team2,                                                       -- Second team
+    m.Winner,                                                      -- Winning team
+    tw.TotalWickets                                                -- Total wickets taken by winning team
+FROM Matches m
+JOIN TeamWickets tw ON m.MatchID = tw.MatchID                     -- Join to get total wickets info
+WHERE tw.TotalWickets > 2;                                        -- Filter matches where winning team took more than 2 wickets
+
+-- Question 13: Top 5 matches with highest individual scores
+
+SELECT 
+    m.MatchID,                                                  -- Match ID
+    m.MatchDate,                                                -- Date of the match
+    m.Location,                                                 -- Location of the match
+    m.Team1,                                                    -- First team
+    m.Team2,                                                    -- Second team
+    p.PlayerID,                                                 -- Player ID
+    p.PlayerName,                                               -- Player name
+    p.TeamName,                                                 -- Player's team
+    perf.RunsScored AS IndividualScore                           -- Runs scored by the player in this match
+FROM Matches m
+JOIN Performance perf ON m.MatchID = perf.MatchID             -- Join Matches with Performance table
+JOIN Players p ON perf.PlayerID = p.PlayerID                  -- Join Players to get player details
+ORDER BY perf.RunsScored DESC                                 -- Order by runs scored in descending order
+LIMIT 5;                                                      -- Return top 5 highest individual scores
+
+-- Question 14: Bowlers with at least 5 wickets across all matches
+
+SELECT 
+    p.PlayerID,                                                 -- Player ID
+    p.PlayerName,                                               -- Player name
+    p.TeamName,                                                 -- Player's team
+    SUM(perf.WicketsTaken) AS TotalWickets                      -- Total wickets taken by the player
+FROM Players p
+JOIN Performance perf ON p.PlayerID = perf.PlayerID           -- Join with Performance to get wicket data
+WHERE p.Role LIKE '%Bowler%' OR perf.WicketsTaken > 0         -- Include players who are bowlers or have taken wickets
+GROUP BY p.PlayerID, p.PlayerName, p.TeamName                -- Group by player
+HAVING SUM(perf.WicketsTaken) >= 5                            -- Only include players with at least 5 wickets
+ORDER BY TotalWickets DESC;                                   -- Sort by total wickets in descending order
+
+-- Question 15: Catches taken by winning team in each match
+
+SELECT 
+    m.MatchID,                                                        -- Match ID
+    m.MatchDate,                                                      -- Date of the match
+    m.Location,                                                       -- Location of the match
+    m.Team1,                                                          -- First team
+    m.Team2,                                                          -- Second team
+    m.Winner,                                                         -- Winning team
+    SUM(CASE WHEN p.TeamName = m.Winner THEN perf.Catches ELSE 0 END) 
+        AS WinningTeamCatches                                         -- Total catches by players of the winning team
+FROM Matches m
+JOIN Performance perf ON m.MatchID = perf.MatchID                     -- Join Matches with Performance
+JOIN Players p ON perf.PlayerID = p.PlayerID                           -- Join Players to get team info
+GROUP BY m.MatchID, m.MatchDate, m.Location, m.Team1, m.Team2, m.Winner -- Group by match
+ORDER BY winningteamcatches desc ;                                       -- Order results by winningteamcatches
+
+
+-- Question 16: Player with highest combined impact score (min 3 matches)
+
+SELECT 
+    p.PlayerID,                                                   -- Player ID
+    p.PlayerName,                                                 -- Player name
+    p.TeamName,                                                   -- Player's team
+    COUNT(DISTINCT perf.MatchID) AS MatchesPlayed,                -- Number of matches the player participated in
+    SUM(perf.RunsScored * 1.5 +                                   -- Weighted impact from runs
+        perf.WicketsTaken * 25 +                                  -- Weighted impact from wickets
+        perf.Catches * 10 +                                       -- Weighted impact from catches
+        perf.Stumpings * 15 +                                     -- Weighted impact from stumpings
+        perf.RunOuts * 10) AS TotalImpactScore                    -- Total calculated impact score
+FROM Players p
+JOIN Performance perf ON p.PlayerID = perf.PlayerID             -- Join with Performance table
+GROUP BY p.PlayerID, p.PlayerName, p.TeamName                  -- Group by player
+HAVING COUNT(DISTINCT perf.MatchID) >= 3                        -- Only consider players who played at least 3 matches
+ORDER BY TotalImpactScore DESC                                   -- Sort by total impact score in descending order
+LIMIT 1;                                                         -- Return the top player with highest impact
+
+
+-- Question 17: Match with narrowest margin of victory
+
+WITH TeamRuns AS (
+    SELECT 
+        m.MatchID,
+        m.Team1,
+        m.Team2,
+        m.Winner,
+        SUM(CASE WHEN p.TeamName = m.Team1 THEN perf.RunsScored ELSE 0 END) AS Team1Runs,
+        SUM(CASE WHEN p.TeamName = m.Team2 THEN perf.RunsScored ELSE 0 END) AS Team2Runs
+    FROM Matches m
+    JOIN Performance perf ON m.MatchID = perf.MatchID
+    JOIN Players p ON perf.PlayerID = p.PlayerID
+    GROUP BY m.MatchID, m.Team1, m.Team2, m.Winner
+),
+VictoryMargins AS (
+    SELECT 
+        MatchID,
+        Team1,
+        Team2,
+        Winner,
+        Team1Runs,
+        Team2Runs,
+        ABS(Team1Runs - Team2Runs) AS VictoryMargin,
+        RANK() OVER (ORDER BY ABS(Team1Runs - Team2Runs)) AS MarginRank
+    FROM TeamRuns
+    WHERE Team1Runs != Team2Runs
+)
+SELECT 
+    MatchID,
+    Team1,
+    Team2,
+    Winner,
+    Team1Runs,
+    Team2Runs,
+    VictoryMargin
+FROM VictoryMargins
+WHERE MarginRank = 1;
+
+-- Question 18: Players who outperformed teammates in more than half of matches
+
+WITH PlayerMatchRanks AS (                                           -- CTE 1: Rank players within their team for each match based on runs scored
+    SELECT 
+        perf.MatchID,                                               -- Match ID
+        p.PlayerID,                                                 -- Player ID
+        p.PlayerName,                                               -- Player name
+        p.TeamName,                                                 -- Player's team
+        perf.RunsScored,                                            -- Runs scored by the player
+        RANK() OVER (PARTITION BY perf.MatchID, p.TeamName          -- Rank players within the same match and team
+                     ORDER BY perf.RunsScored DESC) AS TeamRank     -- Higher runs get a better rank (1 = top scorer)
+    FROM Performance perf
+    JOIN Players p ON perf.PlayerID = p.PlayerID
+    WHERE perf.RunsScored IS NOT NULL                                -- Only consider players who scored runs
+),
+PlayerMatchStats AS (                                                -- CTE 2: Summarize player stats across matches
+    SELECT 
+        PlayerID,
+        PlayerName,
+        TeamName,
+        COUNT(*) AS TotalMatches,                                    -- Total matches played
+        SUM(CASE WHEN TeamRank = 1 THEN 1 ELSE 0 END) AS TopScorerMatches -- Count of matches where player was top scorer in team
+    FROM PlayerMatchRanks
+    GROUP BY PlayerID, PlayerName, TeamName
+    HAVING COUNT(*) > 0                                              -- Only include players who played at least 1 match
+)
+SELECT 
+    PlayerID,                                                        -- Player ID
+    PlayerName,                                                      -- Player name
+    TeamName,                                                        -- Player's team
+    TotalMatches,                                                    -- Total matches played
+    TopScorerMatches,                                                -- Number of matches where player was top scorer in team
+    ROUND((TopScorerMatches * 100.0 / TotalMatches), 2) AS PercentageTopScorer -- Percentage of matches being top scorer
+FROM PlayerMatchStats
+WHERE (TopScorerMatches * 100.0 / TotalMatches) > 50                -- Only players who were top scorer in more than 50% of matches
+ORDER BY PercentageTopScorer DESC;                                   -- Sort by highest percentage first
+
+-- Question 19: Rank players by average impact per match (min 3 matches)
+
+WITH PlayerImpact AS (                                                -- CTE: Calculate total and average impact per player
+    SELECT 
+        p.PlayerID,                                                  -- Player ID
+        p.PlayerName,                                                -- Player name
+        p.TeamName,                                                  -- Player's team
+        COUNT(DISTINCT perf.MatchID) AS MatchesPlayed,               -- Total matches played
+        SUM(perf.RunsScored * 1.5 +                                   -- Weighted runs contribution
+            perf.WicketsTaken * 25 +                                  -- Weighted wickets contribution
+            perf.Catches * 10 +                                       -- Weighted catches contribution
+            perf.Stumpings * 15 +                                     -- Weighted stumpings contribution
+            perf.RunOuts * 10) AS TotalImpact,                        -- Total impact score
+        ROUND(SUM(perf.RunsScored * 1.5 + 
+                 perf.WicketsTaken * 25 + 
+                 perf.Catches * 10 + 
+                 perf.Stumpings * 15 + 
+                 perf.RunOuts * 10) / COUNT(DISTINCT perf.MatchID), 2) AS AvgImpactPerMatch  -- Average impact per match
+    FROM Players p
+    JOIN Performance perf ON p.PlayerID = perf.PlayerID
+    GROUP BY p.PlayerID, p.PlayerName, p.TeamName
+    HAVING COUNT(DISTINCT perf.MatchID) >= 3                            -- Only consider players with at least 3 matches
+)
+SELECT 
+    PlayerID,                                                          -- Player ID
+    PlayerName,                                                        -- Player name
+    TeamName,                                                          -- Player's team
+    MatchesPlayed,                                                     -- Total matches played
+    TotalImpact,                                                       -- Total impact score
+    AvgImpactPerMatch,                                                 -- Average impact per match
+    DENSE_RANK() OVER (ORDER BY AvgImpactPerMatch DESC) AS ImpactRank  -- Rank players based on average impact
+FROM PlayerImpact
+ORDER BY ImpactRank, PlayerName;                                       -- Order by rank, then player name
+
+
+-- Question 20: Top 3 matches with highest cumulative total runs
+
+WITH MatchRuns AS (                                                       -- CTE: Calculate total runs for each match
+    SELECT 
+        m.MatchID,                                                       -- Match ID
+        m.MatchDate,                                                     -- Date of the match
+        m.Location,                                                      -- Location of the match
+        m.Team1,                                                         -- First team
+        m.Team2,                                                         -- Second team
+        SUM(perf.RunsScored) AS TotalRuns,                                -- Total runs scored in the match by all players
+        DENSE_RANK() OVER (ORDER BY SUM(perf.RunsScored) DESC) AS RunRank -- Rank matches based on total runs scored (highest first)
+    FROM Matches m
+    JOIN Performance perf ON m.MatchID = perf.MatchID                     -- Join to get player performance for runs
+    GROUP BY m.MatchID, m.MatchDate, m.Location, m.Team1, m.Team2        -- Group by match to aggregate runs
+)
+SELECT 
+    MatchID,                                                              -- Match ID
+    MatchDate,                                                            -- Date of the match
+    Location,                                                             -- Location of the match
+    Team1,                                                                -- First team
+    Team2,                                                                -- Second team
+    TotalRuns,                                                            -- Total runs in the match
+    RunRank                                                               -- Rank of the match based on total runs
+FROM MatchRuns
+WHERE RunRank <= 3                                                       -- Only top 3 matches with highest total runs
+ORDER BY RunRank, MatchID;                                               -- Order by rank, then match ID
+
+-- Question 21: Running cumulative impact score for players (min 3 matches)
+
+WITH PlayerMatchImpact AS (                                               -- CTE 1: Calculate impact score for each player in each match
+    SELECT 
+        p.PlayerID,                                                      -- Player ID
+        p.PlayerName,                                                    -- Player name
+        p.TeamName,                                                      -- Player's team
+        m.MatchID,                                                       -- Match ID
+        m.MatchDate,                                                     -- Date of the match
+        (perf.RunsScored * 1.5 +                                        -- Weighted runs contribution
+         perf.WicketsTaken * 25 +                                        -- Weighted wickets contribution
+         perf.Catches * 10 +                                             -- Weighted catches contribution
+         perf.Stumpings * 15 +                                           -- Weighted stumpings contribution
+         perf.RunOuts * 10) AS MatchImpact                               -- Total impact score for the match
+    FROM Players p
+    JOIN Performance perf ON p.PlayerID = perf.PlayerID
+    JOIN Matches m ON perf.MatchID = m.MatchID
+),
+QualifiedPlayers AS (                                                     -- CTE 2: Filter players who played at least 3 matches
+    SELECT 
+        PlayerID,
+        COUNT(DISTINCT MatchID) AS TotalMatches                           -- Total matches played by the player
+    FROM PlayerMatchImpact
+    GROUP BY PlayerID
+    HAVING COUNT(DISTINCT MatchID) >= 3                                   -- Only players with >= 3 matches
+)
+SELECT 
+    pmi.PlayerID,                                                          -- Player ID
+    pmi.PlayerName,                                                        -- Player name
+    pmi.TeamName,                                                          -- Player's team
+    pmi.MatchID,                                                           -- Match ID
+    pmi.MatchDate,                                                         -- Match date
+    pmi.MatchImpact,                                                       -- Impact score for that match
+    SUM(pmi.MatchImpact) OVER (PARTITION BY pmi.PlayerID ORDER BY pmi.MatchDate) 
+        AS RunningCumulativeImpact                                         -- Running cumulative impact score across matches
+FROM PlayerMatchImpact pmi
+JOIN QualifiedPlayers qp ON pmi.PlayerID = qp.PlayerID                    -- Include only qualified players
+ORDER BY pmi.PlayerID, pmi.MatchDate;                                     -- Order by player and match date
+
+
